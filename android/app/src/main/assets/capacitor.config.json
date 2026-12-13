@@ -1,0 +1,16 @@
+{
+	"appId": "com.tunombre.blockpuzzle",
+	"appName": "Block Puzzle",
+	"webDir": "www",
+	"backgroundColor": "#33488f",
+	"android": {
+		"allowMixedContent": false
+	},
+	"plugins": {
+		"StatusBar": {
+			"overlaysWebView": true,
+			"style": "DARK",
+			"backgroundColor": "#33488f"
+		}
+	}
+}
