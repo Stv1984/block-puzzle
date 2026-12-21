@@ -269,8 +269,13 @@ body.lost #tray,body.lost #boost,body.lost #hold,body.lost #gear{opacity:.3;tran
 .lostmsg small{opacity:.9;font-size:13px}
 @keyframes lm{from{opacity:0;transform:translate(-50%,-50%) scale(.8)}}
 
+/* barra de refuerzos: altura fija, así nada se mueve cuando cambia el texto del botón */
+#boost{height:52px}
+#bomb,#shuf{height:52px;box-sizing:border-box;overflow:hidden}
+#shuf small{white-space:nowrap}
+.adv #shuf{flex:0 0 132px}
 /* ---- menús: el contenido empieza justo debajo del logo (no pegado al borde inferior) y deja lugar para los botones de Android ---- */
-#home,#menu,#over,.nt #menu,.nt #over{justify-content:safe flex-start;gap:8px;padding:31vh 20px calc(var(--sab) + 64px)}
+#home,#menu,#over,.nt #menu,.nt #over{justify-content:safe center;gap:8px;padding:31vh 20px calc(var(--sab) + 40px)}
 #home .opt{padding:8px 14px}
 #home .opts{gap:5px}
 #menu .opts{gap:5px}
