@@ -190,6 +190,8 @@ html[data-theme=vectorial]{--chip:#1c2633}
 .adv #toast{top:46%;bottom:auto}
 #gear{right:auto;left:12px;width:34px;height:34px}
 #hold.blink{animation:hb .9s ease-in-out infinite;border-color:#ffb347 !important}
+.slot.blink .pc{animation:pb .9s ease-in-out infinite}
+@keyframes pb{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(1.18)}}
 @keyframes hb{0%,100%{box-shadow:0 0 0 0 rgba(255,179,71,0);background:rgba(255,179,71,.05)}50%{box-shadow:0 0 0 5px rgba(255,179,71,.75);background:rgba(255,179,71,.28)}}
 #boost{display:flex;gap:8px;width:var(--w)}
 #bomb,#shuf{display:flex;align-items:center;justify-content:center;gap:10px;flex:1;min-width:0;margin:0;padding:8px 12px;border:0;border-radius:8px;background:var(--chip,#1c2752);color:#fff;font:inherit;touch-action:none}
@@ -501,23 +503,86 @@ function render(){
   for(let i=0;i<N*N;i++){const v=grid[i],d=cells[i];
     d.className=v?"c f":"c";d.style.transition=fade.has(i)?"background-color .9s ease,border-color .9s ease":"none";paint(d,v,sym[i]);}
   fade=new Set();
-  $("sc").textContent=score;$("bs").textContent=best;$("bl").textContent=pref.sp?"Récord especial":"Récord";$("bs").parentNode.classList.toggle("hi",beating);hint();updBomb();
-  // red de seguridad: si no queda ninguna jugada ni recurso y la partida sigue abierta, se cierra
-  if(!over&&!homeOn&&tray&&(hold||tray.some(Boolean))&&!alive()&&!canShuf()&&!(isAdv()&&lvl&&bombs>0))finish();
-  saveRun();bar();
+  $("sc").textContent=score;$("bs").textContent=best;$("bl").textContent=pref.sp?"Récord especial":"Récord";$("bs").parentNode.classList.toggle("hi",beating);
+  bar();
 }
-function fits(p,r,c){
-  return p.s.cells.every(([y,x])=>{const R=r+y,C=c+x;return R>=0&&R<N&&C>=0&&C<N&&!grid[R*N+C]});
+// ---- ¿QUEDAN JUGADAS? ----
+// Único lugar que lo decide. Se consulta solo con la jugada TERMINADA (líneas borradas y
+// bandeja actualizada). Cuentan: 1) colocar una pieza de la bandeja o de la reserva,
+// 2) guardar la última pieza de la bandeja (reparte 3 nuevas), 3) barajar, 4) usar bombas.
+const fitsOn=(g,p,r,c)=>p.s.cells.every(([y,x])=>{const R=r+y,C=c+x;return R>=0&&R<N&&C>=0&&C<N&&!g[R*N+C]});
+const fits=(p,r,c)=>fitsOn(grid,p,r,c);
+const canAny=p=>spots(grid,p).length>0;
+// ¿Alguna bomba (hasta "n" seguidas) deja lugar para una pieza, o completa la misión?
+function bombHelps(g,ps,n,rem){
+  if(n>=3)return true; // con 3 bombas siempre se puede abrir lugar
+  for(let i=0;i<N*N;i++){
+    if(g[i])continue; // la bomba solo se suelta en una casilla libre
+    const g2=g.slice(),left=rem&&rem.slice();let cleared=0;
+    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+      const R=(i/N|0)+dr,C=i%N+dc,j=R*N+C;
+      if(R<0||R>=N||C<0||C>=N||!g2[j])continue;
+      if(left&&g===grid&&sym[j]!=null)left[sym[j]]--;
+      g2[j]=null;cleared++;
+    }
+    if(!cleared)continue;
+    if(left&&left.every(v=>v<=0))return true;
+    if(ps.some(p=>spots(g2,p).length))return true;
+    if(n>1&&bombHelps(g2,ps,n-1,left))return true;
+  }
+  return false;
 }
-function canAny(p){for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(fits(p,r,c))return true;return false}
-
-// Si en todo el tablero existe una única jugada posible (una pieza, un lugar), se marca.
-function hint(){
-  const seen=new Set(),mv=[];
-  [...tray,hold].forEach(p=>{if(!p)return;const id=SH.indexOf(p.s);
-    for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(fits(p,r,c)){
-      const k=id+","+r+","+c;if(!seen.has(k)){seen.add(k);mv.push([p,r,c])}}});
-  if(mv.length===1){const [p,r,c]=mv[0];p.s.cells.forEach(([y,x])=>cells[(r+y)*N+c+x].classList.add("hint"))}
+function analyze(){
+  const left=tray.filter(Boolean),ps=[...left,hold].filter(Boolean);
+  const moves=[],seen=new Set();
+  ps.forEach(p=>spots(grid,p).forEach(([r,c])=>{
+    const k=SH.indexOf(p.s)+","+r+","+c;if(!seen.has(k)){seen.add(k);moves.push([p,r,c])}}));
+  const store=!hold&&left.length===1;
+  const shuffle=canShuf();
+  let bomb=false;
+  if(isAdv()&&lvl&&bombs>0){
+    const rem=lvl.type==="m"?lvl.rem.map((v,k)=>v-lvl.fly[k]):null;
+    bomb=moves.length>0||bombHelps(grid,ps,bombs,rem);
+  }
+  return {moves,store,shuffle,bomb,
+    dead:!moves.length&&!store&&!shuffle&&!bomb,
+    onlyStore:!moves.length&&store&&!bomb,
+    needBoost:!moves.length&&!store&&(shuffle||bomb)};
+}
+// marcas en pantalla (no decide nada: solo muestra lo que dice analyze)
+let holdHinted=false,boostHinted=false;
+function refresh(){
+  if(!tray||!grid)return;
+  const a=!over&&!homeOn&&(hold||tray.some(Boolean))?analyze():null;
+  cells.forEach(d=>d.classList.remove("hint"));
+  // una única ubicación posible en todo el tablero
+  if(a&&a.moves.length===1){const [p,r,c]=a.moves[0];p.s.cells.forEach(([y,x])=>cells[(r+y)*N+c+x].classList.add("hint"))}
+  const blink=!!(a&&a.onlyStore&&!drag);
+  holdEl.classList.toggle("blink",blink);
+  slots.forEach((sl,k)=>sl.classList.toggle("blink",blink&&!!tray[k]));
+  if(blink&&!holdHinted)toast("Guardala en la reserva",2200);
+  if(!drag)holdHinted=blink;
+  const shuf=canShuf(),b=$("shuf");
+  $("st").textContent=shuffles<=0?"usado":shuf?"1 vez":"con 3 piezas";
+  b.classList.toggle("empty",!shuf);
+  b.classList.toggle("sos",!!(a&&a.needBoost&&a.shuffle));
+  $("bn").textContent="×"+bombs;
+  $("bt").textContent=bombs>0?"Arrastrala al tablero":"1 cada 4 niveles";
+  $("bomb").classList.toggle("empty",bombs<=0);
+  $("bomb").classList.toggle("sos",!!(a&&a.needBoost&&a.bomb));
+  const need=!!(a&&a.needBoost);
+  if(need&&!boostHinted&&!drag)toast("¡Sin lugar! "+(a.bomb&&a.shuffle?"Usá la bomba o barajá":a.bomb?"Usá la bomba":"Podés barajar"),2600);
+  if(!drag)boostHinted=need;
+}
+// cierre de cada jugada: guarda, actualiza marcas y, si no queda nada, termina la partida
+function settle(){
+  saveRun();
+  if(over||homeOn||!tray)return;
+  refresh();
+  if(!analyze().dead)return;
+  // si hay símbolos volando hacia el panel, pueden completar el nivel: se vuelve a evaluar al llegar
+  if(isAdv()&&lvl&&lvl.type==="m"&&lvl.fly.some(v=>v>0))return;
+  finish();
 }
 function place(p,r,c){
   p.s.cells.forEach(([y,x],k)=>{const i=(r+y)*N+c+x;grid[i]=p.c;sym[i]=p.sy&&p.sy[k]!=null?p.sy[k]:null});
@@ -634,10 +699,7 @@ function arrive(suit){
   sfx.coin();vib(10);
   const idle=lvl.fly.every(v=>v<=0);
   if(idle&&lvl.rem.every(v=>v<=0))winLevel();
-  else if(idle&&lvl.dead&&!lvl.won){ // la última jugada no alcanzó y ya no quedan movimientos
-    lvl.dead=false;vib(260);sfx.over();
-    setTimeout(()=>{if(over&&lvl&&!lvl.won)showEnd("fail")},700);
-  }
+  else if(idle)setTimeout(settle,0);
 }
 function advLines(n){lvl.placed=Math.min(lvl.target,lvl.placed+n);updGoals();if(lvl.placed>=lvl.target)winLevel()}
 function winLevel(){
@@ -645,7 +707,7 @@ function winLevel(){
   lvl.won=true;over=true;if(drag)end();
   saveLevel(lvl.n+1);runBase=score;
   if(lvl.n%4===0){bombs++;saveBombs();lvl.gotBomb=true}
-  updBomb();
+  refresh();
   sfx.perfect();vib([40,60,40,60,120]);fxConfetti();
   setTimeout(()=>{if(lvl&&lvl.won)showEnd("win")},1000);
 }
@@ -779,28 +841,21 @@ function move(e){
   cols.forEach(i=>{for(let j=0;j<N;j++)cells[j*N+i].classList.add("ln")});
 }
 function drop(){
-  const {p,k,t,toHold}=drag;
-  if(drag.bomb){if(t&&fits(p,t.r,t.c))explode(t.r,t.c);end();return}
-  if(toHold){
-    sfx.hold();vib(10);
-    hold=p;tray[k]=null;
-    if(tray.every(x=>!x))deal();else drawTray();
-    render();if(!alive())finish();
+  const {p,k,t,toHold,bomb}=drag;
+  let played=false;
+  if(bomb){if(t&&fits(p,t.r,t.c)){explode(t.r,t.c);played=true}}
+  else if(toHold){
+    sfx.hold();vib(10);hold=p;tray[k]=null;played=true;
   }else if(t&&fits(p,t.r,t.c)){
     place(p,t.r,t.c);
     if(k==="h")hold=null;else tray[k]=null;
-    if(tray.every(x=>!x))deal();else drawTray();
-    render();if(!alive())finish();
+    played=true;
   }
+  if(played&&!bomb){if(tray.every(x=>!x))deal();else drawTray();render()}
   end();
+  if(played)settle();
 }
-function end(){drag=null;ghost.style.display="none";holdEl.classList.remove("on");cells.forEach(d=>d.classList.remove("only","hint"));clearPrev();hint();drawTray()}
-// Hay partida mientras alguna pieza quepa en el tablero, o mientras se pueda guardar
-// la última pieza de la bandeja (eso reparte una tanda nueva).
-function alive(){
-  const ps=[...tray,hold].filter(Boolean);
-  return ps.some(canAny)||(!hold&&tray.filter(Boolean).length===1);
-}
+function end(){drag=null;ghost.style.display="none";holdEl.classList.remove("on");cells.forEach(d=>d.classList.remove("only","hint"));clearPrev();drawTray();refresh()}
 // la derrota se anuncia sobre el tablero (que se apaga) antes de pasar a la pantalla de resultado
 function showLost(){
   document.body.classList.add("lost");
@@ -810,14 +865,8 @@ function showLost(){
   document.body.appendChild(m);
 }
 function finish(){
-  {const won=isAdv()&&lvl&&lvl.won,useB=isAdv()&&lvl&&bombs>0,useS=canShuf();
-   if(!won&&(useB||useS)){
-     toast("¡Sin lugar! "+(useB&&useS?"Usá la bomba o barajá":useB?"Usá la bomba":"Podés barajar"),2600);updBomb();return}}
-  over=true;
-  if(isAdv()&&lvl){
-    if(lvl.won)return;                              // si justo se completó el nivel, gana la victoria
-    if(lvl.fly&&lvl.fly.some(v=>v>0)){lvl.dead=true;return} // hay símbolos en vuelo: se decide cuando lleguen
-  }
+  if(over||(isAdv()&&lvl&&lvl.won))return;
+  over=true;refresh();
   clearRun();
   vib(260);setTimeout(()=>{if(over)sfx.over()},400);
   showLost();
@@ -857,7 +906,7 @@ function restoreRun(){
     syncMenu();
     $("over").style.display="none";$("over").classList.remove("show");
     homeOn=false;$("home").style.display="none";document.body.classList.remove("home","ended","lost");
-    drawTray();render();
+    drawTray();render();settle();
     return true;
   }catch(e){return false}
 }
@@ -865,21 +914,6 @@ function restoreRun(){
 // ---- booster: bomba (se gana una cada 4 niveles; vuela el área de 3x3 alrededor de una casilla libre) ----
 // Barajar solo se puede con las 3 piezas de la bandeja todavía sin usar, y una vez por partida
 const canShuf=()=>shuffles>0&&!over&&!homeOn&&!!tray&&tray.every(Boolean);
-// Si solo queda una pieza, no entra en el tablero y la reserva está libre, guardarla es la única jugada
-let holdHinted=false;
-function updHoldHint(){
-  const left=tray?tray.filter(Boolean):[];
-  const on=!over&&!homeOn&&!drag&&!hold&&left.length===1&&!canAny(left[0]);
-  holdEl.classList.toggle("blink",on);
-  if(on&&!holdHinted)toast("Guardala en la reserva",2200);
-  holdHinted=on;
-}
-function updShuf(){
-  const b=$("shuf");if(!b)return;
-  $("st").textContent=shuffles<=0?"usado":canShuf()?"1 vez":"con 3 piezas";
-  b.classList.toggle("empty",!canShuf());
-  b.classList.toggle("sos",canShuf()&&!!tray&&!alive());
-}
 // Barajar: cambia las 3 piezas de la bandeja por otras nuevas (la reserva no se toca)
 function reshuffle(){
   if(drag||!canShuf())return;
@@ -888,22 +922,13 @@ function reshuffle(){
     const c=slots.map(()=>randPiece());
     if([...c,hold].filter(Boolean).some(p=>spots(g,p).length))t=c;
   }
-  if(!t)t=slots.map(()=>randPiece());
+  if(!t){t=slots.map(()=>randPiece());t[0]={s:SH[0],c:COL[0]}}
   decorate(t);
   slots.forEach((i,k)=>{tray[i]=t[k]});
   shuffles--;sfx.shuf();vib(30);
-  drawTray();render();
-  if(!alive())finish();
+  drawTray();render();settle();
 }
 $("shuf").onclick=reshuffle;
-function updBomb(){
-  updShuf();updHoldHint();
-  const b=$("bomb");if(!b||!isAdv())return;
-  $("bn").textContent="×"+bombs;
-  $("bt").textContent=bombs>0?"Arrastrala al tablero":"1 cada 4 niveles";
-  b.classList.toggle("empty",bombs<=0);
-  b.classList.toggle("sos",bombs>0&&!over&&!!tray&&!alive());
-}
 $("bomb").addEventListener("pointerdown",e=>{
   if(over||!isAdv()||!lvl||lvl.won||bombs<=0||drag)return;
   sfx.pick();
@@ -926,7 +951,6 @@ function explode(r,c){
   sfx.boom();vib([60,30,120]);fxBoom(r,c);
   render();
   if(got.length)collect(got);
-  if(!alive())finish();
 }
 function fxBoom(r,c){
   const d=cells[r*N+c],sz=d.offsetWidth*3.4,e=document.createElement("div");e.className="boom";
@@ -1023,7 +1047,7 @@ document.querySelectorAll('.themes[data-kind="theme"]').forEach(d=>{
 function applyTheme(){
   const r=document.documentElement;r.dataset.theme=pref.th;r.className=pref.th==="clasico"?"":"nt";
   document.querySelectorAll(".themes button[data-th]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.th===pref.th?"true":"false"));
-  if(grid&&tray){render();drawTray()}
+  if(grid&&tray){render();drawTray();refresh()}
 }
 document.querySelectorAll(".themes button[data-th]").forEach(b=>{b.onclick=()=>{pref.th=b.dataset.th;savePref();applyTheme()}});
 
@@ -1035,7 +1059,7 @@ function start(quiet){
   lvl=null;chipEl=[];
   if(isAdv()){lvl=makeLevel(loadLevel());lvl.won=false;lvl.dead=false;buildGoals()}
   syncMenu();
-  $("over").style.display="none";$("over").classList.remove("show");document.body.classList.remove("ended","lost");document.querySelectorAll(".lostmsg").forEach(e=>e.remove());deal();render();
+  $("over").style.display="none";$("over").classList.remove("show");document.body.classList.remove("ended","lost");document.querySelectorAll(".lostmsg").forEach(e=>e.remove());deal();render();settle();
   if(lvl&&!quiet)toast("Nivel "+lvl.n+" · "+describe(lvl),2600);
 }
 $("again").onclick=()=>start();
