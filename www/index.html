@@ -271,6 +271,9 @@ body.lost #tray,body.lost #boost,body.lost #hold,body.lost #gear{opacity:.3;tran
 .lostmsg small{opacity:.9;font-size:13px}
 @keyframes lm{from{opacity:0;transform:translate(-50%,-50%) scale(.8)}}
 
+#adgo,#adpriv{display:none}
+#adstat{display:none;margin:2px 0 0;font-size:11px;line-height:1.3;opacity:.75;text-align:center;max-width:300px;word-break:break-word}
+#over #adgo{background:#2f9e5b;color:#fff}
 /* barra de refuerzos: altura fija, así nada se mueve cuando cambia el texto del botón */
 #boost{height:52px}
 #bomb,#shuf{height:52px;box-sizing:border-box;overflow:hidden}
@@ -307,7 +310,7 @@ body.lost #tray,body.lost #boost,body.lost #hold,body.lost #gear{opacity:.3;tran
 <div id="boost"><button id="shuf"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/></svg><span><b>Barajar</b><small id="st"></small></span></button><button id="bomb"><svg viewBox="0 0 24 24"><circle cx="11" cy="14" r="8" fill="#2b2f3a" stroke="#fff" stroke-width="1.6"/><path d="M16.5 8.5 19 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="20" cy="5" r="2.2" fill="#ffb347"/><path d="M7.5 12a4 4 0 0 1 3-2.5" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg><b id="bn">×0</b><small id="bt"></small></button></div>
 <div id="ghost"></div>
 <div id="toast"></div>
-<div id="over"><div class="result"><h2 id="oh">Fin del juego</h2><div id="big"></div><p id="res"></p></div><button id="again">Jugar de nuevo</button>
+<div id="over"><div class="result"><h2 id="oh">Fin del juego</h2><div id="big"></div><p id="res"></p></div><button id="adgo">▶ Mirá un aviso para continuar</button><button id="again">Jugar de nuevo</button>
   <div class="opts">
     <button class="opt" data-k="sp" role="switch" aria-checked="true"><span>Piezas especiales<small>Diagonales, T grande y cruz. Cada modo tiene su propio récord.</small></span><i></i></button>
     <button class="opt" data-k="snd" role="switch" aria-checked="true"><span>Sonido</span><i></i></button>
@@ -337,6 +340,8 @@ body.lost #tray,body.lost #boost,body.lost #hold,body.lost #gear{opacity:.3;tran
   </div>
   <div class="themes" data-kind="theme"></div>
   <button class="lnk" data-home>Menú principal</button>
+  <button class="lnk" id="adpriv">Privacidad de anuncios</button>
+  <p id="adstat"></p>
   <button id="mclose">Cerrar</button>
 </div>
 <div id="conf"><p id="ctxt"></p>
@@ -570,6 +575,8 @@ function refresh(){
   $("bt").textContent=bombs>0?"Arrastrala al tablero":"1 cada 4 niveles";
   $("bomb").classList.toggle("empty",bombs<=0);
   $("bomb").classList.toggle("sos",!!(a&&a.needBoost&&a.bomb));
+  if(!over&&canAd()&&shuffles<=0&&!used.shuf&&tray.every(Boolean)){$("st").textContent="▶ ver aviso";b.classList.remove("empty")}
+  if(!over&&canAd()&&bombs<=0&&!used.bomb&&isAdv()){$("bt").textContent="▶ Mirá un aviso: +1";$("bomb").classList.remove("empty")}
   const need=!!(a&&a.needBoost);
   if(need&&!boostHinted&&!drag)toast("¡Sin lugar! "+(a.bomb&&a.shuffle?"Usá la bomba o barajá":a.bomb?"Usá la bomba":"Podés barajar"),2600);
   if(!drag)boostHinted=need;
@@ -720,11 +727,12 @@ function showEnd(kind){
     const reached=lvl.n,bl=Math.max(loadBestLevel(),reached);
     o.textContent="Fin de la aventura";big.textContent=score;
     r.innerHTML="puntos<br>Llegaste al nivel "+reached+" · mejor nivel: "+bl;
-    saveLevel(1);bombs=0;saveBombs();runBase=0;b.textContent="Nueva aventura"}
+    lvl.lostBombs=bombs;lvl.lostBase=runBase;saveLevel(1);bombs=0;saveBombs();runBase=0;b.textContent="Nueva aventura"}
   else if(kind==="ready"){o.textContent="Listo";r.textContent=isAdv()?"Aventura · nivel "+loadLevel():"Supervivencia · récord "+loadBest();b.textContent="Jugar"}
   else{o.textContent="Fin del juego";big.textContent=score;r.innerHTML="puntos<br>"+(score>0&&score>=best?"<b>¡Nuevo récord!</b>":"Récord: "+best);b.textContent="Jugar de nuevo"}
   document.querySelectorAll(".lostmsg").forEach(e=>e.remove());const ov=$("over");ov.classList.remove("show");ov.style.display="flex";document.body.classList.add("ended");bar();
   requestAnimationFrame(()=>requestAnimationFrame(()=>ov.classList.add("show")));
+  adUI();
 }
 
 
@@ -882,7 +890,7 @@ function saveRun(){
     const mk=p=>{if(!p)return null;const i=SH.indexOf(p.s);return i<0?undefined:{i,c:p.c,sy:p.sy||null}};
     const t=tray.map(mk),h=mk(hold);
     if(t.includes(undefined)||h===undefined)return;
-    const d={v:1,mode:pref.mode,sp:pref.sp,grid,sym,tray:t,hold:h,score,lines,shuffles,runBase};
+    const d={v:1,used,mode:pref.mode,sp:pref.sp,grid,sym,tray:t,hold:h,score,lines,shuffles,runBase};
     if(isAdv()&&lvl){
       d.lvl={n:lvl.n,type:lvl.type};
       if(lvl.type==="m"){d.lvl.need=lvl.need;d.lvl.rem=lvl.rem.map((v,k)=>v-(lvl.fly?lvl.fly[k]:0))}
@@ -899,7 +907,7 @@ function restoreRun(){
     const t=d.tray.map(mk),h=mk(d.hold);
     if(isAdv()&&!d.lvl)return false;
     grid=d.grid;sym=d.sym;tray=t;hold=h;score=d.score||0;lines=d.lines||0;over=false;beating=false;
-    best=loadBest();shuffles=d.shuffles;runBase=d.runBase||0;
+    best=loadBest();shuffles=d.shuffles;used=d.used||used;runBase=d.runBase||0;
     document.body.classList.toggle("adv",isAdv());size();bombs=isAdv()?loadBombs():0;
     lvl=null;chipEl=[];
     if(isAdv()){lvl=Object.assign({},d.lvl,{won:false,dead:false});if(lvl.type==="m")lvl.fly=[0,0,0,0];buildGoals()}
@@ -916,7 +924,9 @@ function restoreRun(){
 const canShuf=()=>shuffles>0&&!over&&!homeOn&&!!tray&&tray.every(Boolean);
 // Barajar: cambia las 3 piezas de la bandeja por otras nuevas (la reserva no se toca)
 function reshuffle(){
-  if(drag||!canShuf())return;
+  if(drag)return;
+  if(shuffles<=0){if(!over&&!used.shuf&&tray.every(Boolean))watch(()=>{used.shuf=true;shuffles=1;settle()});return}
+  if(!canShuf())return;
   const slots=[0,1,2],g=grid.map(v=>!!v);let t=null;
   for(let n=0;n<200&&!t;n++){
     const c=slots.map(()=>randPiece());
@@ -930,7 +940,8 @@ function reshuffle(){
 }
 $("shuf").onclick=reshuffle;
 $("bomb").addEventListener("pointerdown",e=>{
-  if(over||!isAdv()||!lvl||lvl.won||bombs<=0||drag)return;
+  if(over||!isAdv()||!lvl||lvl.won||drag)return;
+  if(bombs<=0){if(!used.bomb)watch(()=>{used.bomb=true;bombs++;saveBombs();settle()});return}
   sfx.pick();
   const pitch=(boardEl.clientWidth-4)/N;
   ghost.innerHTML="";const g=document.createElement("div");g.className="bombg";g.style.cssText="width:"+(pitch-2)+"px;height:"+(pitch-2)+"px";g.innerHTML=$("bomb").querySelector("svg").outerHTML;
@@ -958,6 +969,76 @@ function fxBoom(r,c){
   fxAdd(e,650);
   boardEl.classList.remove("shake");void boardEl.offsetWidth;boardEl.classList.add("shake");
 }
+
+// ---- anuncios (AdMob): solo dentro de la app; en el navegador no aparece nada ----
+// Antes de publicar: poné TUS IDs de bloque y cambiá AD_TEST a false.
+const AD_TEST=true;
+const AD_REWARD="ca-app-pub-3940256099942544/5224354917"; // ID de prueba de Google
+const AD_INTER="ca-app-pub-3940256099942544/1033173712";  // ID de prueba de Google
+const INTER_EVERY=3; // intersticial cada 3 partidas perdidas
+let used={cont:false,shuf:false,bomb:false},ad=null,adReady=false,interReady=false,adBusy=false,adEarned=false,adDone=null,adPrivacy=false;
+const canAd=()=>adReady&&!adBusy;
+// estado de los anuncios, visible al final de Ajustes mientras AD_TEST sea true (sirve para saber por qué no aparecen)
+const isApp=()=>!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+function adSay(t){const e=$("adstat");if(!e||!AD_TEST||!isApp())return;e.style.display="block";e.textContent="Anuncios: "+t}
+const errTxt=e=>String((e&&(e.message||e.errorMessage||e.code||e.reason))||e||"error desconocido").slice(0,140);
+function loadReward(){ad.prepareRewardVideoAd({adId:AD_REWARD,isTesting:AD_TEST}).then(()=>{adReady=true;adSay("aviso con premio listo");adUI()}).catch(e=>{adReady=false;adSay("no se pudo cargar el aviso con premio ("+errTxt(e)+"); reintento en 30 s");setTimeout(loadReward,30000)})}
+function loadInter(){ad.prepareInterstitial({adId:AD_INTER,isTesting:AD_TEST}).then(()=>{interReady=true}).catch(e=>{interReady=false;adSay("no se pudo cargar el aviso intermedio ("+errTxt(e)+")");setTimeout(loadInter,30000)})}
+function adClosed(){const f=adDone,ok=adEarned;adDone=null;adBusy=false;adEarned=false;if(ok&&f)f();loadReward();adUI()}
+// el premio se entrega al cerrar el aviso y solo si se completó
+function watch(fn){
+  if(!canAd())return;
+  adBusy=true;adReady=false;adEarned=false;adDone=fn;adUI();
+  ad.showRewardVideoAd().catch(()=>{adEarned=false;adClosed()});
+}
+function lossAd(){
+  if(!ad)return;
+  let n=0;try{n=(+localStorage.getItem("bp_losses")||0)+1;localStorage.setItem("bp_losses",n)}catch(e){}
+  // si ya miró un aviso en esta partida, no se le suma otro
+  if(n>=INTER_EVERY&&interReady&&!used.cont&&!used.shuf&&!used.bomb){
+    interReady=false;try{localStorage.setItem("bp_losses",0)}catch(e){}
+    ad.showInterstitial().catch(loadInter);
+  }
+}
+function adUI(){
+  const k=$("over").dataset.kind;
+  $("adgo").style.display=(k==="over"||k==="fail")&&!used.cont&&canAd()?"block":"none";
+  $("adpriv").style.display=adPrivacy?"block":"none";
+  refresh();
+}
+async function initAds(){
+  try{
+    const C=window.Capacitor;if(!C||!C.isNativePlatform||!C.isNativePlatform())return;
+    adSay("iniciando…");
+    const a=C.registerPlugin("AdMob");
+    await a.initialize({initializeForTesting:AD_TEST});
+    adSay("consultando consentimiento…");
+    let info={};
+    try{info=await a.requestConsentInfo()||{}}catch(e){adSay("consentimiento no disponible ("+errTxt(e)+"); sigo igual")} // obligatorio en Europa
+    if(info.isConsentFormAvailable&&info.status==="REQUIRED")info=await a.showConsentForm();
+    if(info.canRequestAds===false){adSay("el usuario no dio consentimiento: sin anuncios");return}
+    adPrivacy=info.privacyOptionsRequirementStatus==="REQUIRED";
+    ad=a;
+    a.addListener("onRewardedVideoAdReward",()=>{adEarned=true});
+    a.addListener("onRewardedVideoAdDismissed",()=>setTimeout(adClosed,100));
+    a.addListener("onRewardedVideoAdFailedToShow",e=>{adSay("no se pudo mostrar el aviso ("+errTxt(e)+")");adEarned=false;adClosed()});
+    a.addListener("interstitialAdDismissed",loadInter);
+    a.addListener("interstitialAdFailedToShow",loadInter);
+    adSay("cargando avisos…");
+    loadReward();loadInter();adUI();
+  }catch(e){console.error(e);adSay("error al iniciar: "+errTxt(e))}
+}
+// continuar: se libera un cuadro de 4x4 en el centro y se reparten piezas nuevas
+function continueRun(){
+  used.cont=true;over=false;
+  if(isAdv()&&lvl){bombs=lvl.lostBombs||0;saveBombs();saveLevel(lvl.n);runBase=lvl.lostBase||0}
+  for(let r=2;r<6;r++)for(let c=2;c<6;c++){grid[r*N+c]=null;sym[r*N+c]=null}
+  $("over").style.display="none";$("over").classList.remove("show");$("over").dataset.kind="";
+  document.body.classList.remove("ended","lost");document.querySelectorAll(".lostmsg").forEach(e=>e.remove());
+  deal();render();settle();
+}
+$("adgo").onclick=()=>watch(continueRun);
+$("adpriv").onclick=()=>ad&&ad.showPrivacyOptionsForm().catch(()=>{});
 
 // ---- menú de ajustes ----
 const menuEl=$("menu");
@@ -1004,12 +1085,13 @@ function showHome(v){
 }
 // volver al inicio: si hay una partida en curso, antes se pide confirmación
 function goHome(){
-  const go=()=>{menu(false);showHome(true)};
+  const k=$("over").dataset.kind;
+  const go=()=>{if($("over").style.display==="flex"&&(k==="over"||k==="fail"))lossAd();menu(false);showHome(true)};
   if(!homeOn&&!over)ask("Vas a volver al menú principal. "+(isAdv()?"Se pierde el nivel en curso y el puntaje de esta aventura (se conservan el nivel alcanzado y las bombas).":"Se pierde la partida actual (el récord se conserva)."),go);else go();
 }
 document.querySelectorAll("[data-home]").forEach(b=>{b.onclick=goHome});
 document.querySelectorAll("#home .mode").forEach(b=>{b.onclick=()=>{
-  pref.mode=b.dataset.m;savePref();showHome(false);start();
+  used={cont:false,shuf:false,bomb:false};pref.mode=b.dataset.m;savePref();showHome(false);start();
 }});
 opts("sp").forEach(b=>{b.onclick=()=>{
   const v=pref.sp?0:1;
@@ -1056,15 +1138,16 @@ function start(quiet){
   score=isAdv()?runBase:0;lines=0;over=false;beating=false;
   best=loadBest();
   document.body.classList.toggle("adv",isAdv());size();bombs=isAdv()?loadBombs():0;shuffles=1;
-  lvl=null;chipEl=[];
+  lvl=null;chipEl=[];$("over").dataset.kind="";
   if(isAdv()){lvl=makeLevel(loadLevel());lvl.won=false;lvl.dead=false;buildGoals()}
   syncMenu();
   $("over").style.display="none";$("over").classList.remove("show");document.body.classList.remove("ended","lost");document.querySelectorAll(".lostmsg").forEach(e=>e.remove());deal();render();settle();
   if(lvl&&!quiet)toast("Nivel "+lvl.n+" · "+describe(lvl),2600);
 }
-$("again").onclick=()=>start();
+$("again").onclick=()=>{const k=$("over").dataset.kind;if(k==="over"||k==="fail")lossAd();if(k==="win")used.bomb=false;else used={cont:false,shuf:false,bomb:false};start()};
 applyTheme();
 if(!restoreRun()){start(true);showHome(true)}
+initAds();
 // En la primera carga las medidas pueden no estar listas: se vuelve a dibujar al cambiar.
 const redraw=()=>{size();if(!drag)drawTray()};
 addEventListener("resize",redraw);addEventListener("load",redraw);
