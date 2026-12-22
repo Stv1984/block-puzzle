@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Block Puzzle</string>
+    <string name="title_activity_main">Block Puzzle</string>
+    <string name="package_name">com.tunombre.blockpuzzle</string>
+    <string name="custom_url_scheme">com.tunombre.blockpuzzle</string>
+    <!-- ID de PRUEBA de Google: reemplazar por el propio antes de publicar -->
+    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+</resources>
