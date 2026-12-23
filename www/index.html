@@ -1010,7 +1010,7 @@ async function initAds(){
   try{
     const C=window.Capacitor;if(!C||!C.isNativePlatform||!C.isNativePlatform())return;
     adSay("iniciando…");
-    const a=C.registerPlugin("AdMob");
+    const a=C.Plugins.AdMob;
     await a.initialize({initializeForTesting:AD_TEST});
     adSay("consultando consentimiento…");
     let info={};
@@ -1105,14 +1105,14 @@ function bar(){
     const C=window.Capacitor;if(!C||!C.isNativePlatform||!C.isNativePlatform())return;
     const light=pref.th==="papel"&&!homeOn&&$("over").style.display!=="flex"&&menuEl.style.display!=="flex";
     const st=light?"LIGHT":"DARK";if(st===lastBar)return;lastBar=st;
-    (sbPlugin||(sbPlugin=C.registerPlugin("StatusBar"))).setStyle({style:st}).catch(()=>{});
+    (sbPlugin||(sbPlugin=C.Plugins.StatusBar)).setStyle({style:st}).catch(()=>{});
   }catch(e){}
 }
 // botón Atrás de Android: con el menú abierto lo cierra; si no, cierra la app
 try{
   const C=window.Capacitor;
   if(C&&C.isNativePlatform&&C.isNativePlatform()){
-    const App=C.registerPlugin("App");
+    const App=C.Plugins.App;
     App.addListener("backButton",()=>{
       if(confEl.style.display==="flex")confEl.style.display="none";
       else if(menuEl.style.display==="flex")menu(false);
